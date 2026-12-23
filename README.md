@@ -93,6 +93,23 @@ up and the report when it ends (failed-page screenshots attached); *failures*
 sends only failed reports. Recipients: the suite's, else the branch's, else
 the repo's deploy recipients. Same SMTP settings as deploy mails.
 
+**Flows** are hand-written end-to-end journeys for one app, kept as code in
+`qa_runner/flows/<app>/` with a `manifest.json` (id, title, `needs_login`,
+`writes`). A suite switches flows on; the Run tests page lists them. Flows use
+`flows/fixtures.js`, which applies the read-only guard to every page unless
+the flow is marked `writes: true` **and** the suite ticks *Allow flows that
+create data*. Write flows never run automatically after a deploy, and run
+without retries. Wrap actions in `test.step()` and record the expected result
+as an `expected` annotation — both feed the reports.
+
+Packworx flows (`flows/packworx/`): `register-company` (landing page →
+register a company — creates data) and `menus` (every sidebar menu from
+`menus.json`, and each Add form opened without saving).
+
+**Reports.** Every run has a *test case report* (`/tests/runs/<id>/test-cases`)
+and a *bug report* (`/tests/runs/<id>/bugs`), as printable HTML or `?format=csv`
+for Excel, built by `qa_reports.py`; both are attached to the report email.
+
 This server cannot reach its own public IPv4 (no NAT hairpin), so for test
 runs only, every hostname in nginx's `server_name` lines is mapped to
 127.0.0.1 — Chromium via `--host-resolver-rules`, API checks via
@@ -113,6 +130,7 @@ runs only, every hostname in nginx's `server_name` lines is mapped to
 | `api.py` | bearer-token API for programmatic deploys |
 | `scheduler.py` | APScheduler cron builds + metrics sampling |
 | `qa.py` / `qa_queue.py` / `qa_worker.py` | Playwright test suites, RabbitMQ publish, test worker |
+| `qa_flows.py` / `qa_reports.py` | flow manifests; test case + bug reports |
 
 Permissions are defined in code (`permissions.py`); roles in the database just
 map to those keys. `is_admin` bypasses every check.

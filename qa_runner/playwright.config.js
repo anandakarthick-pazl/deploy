@@ -20,7 +20,9 @@ const apiNeedsLogin = Boolean(cfg.login && cfg.api_use_login);
 
 module.exports = defineConfig({
   testDir: __dirname,
-  testMatch: 'panel.spec.js',
+  // panel.spec.js is generated from the suite; flows/<app>/*.spec.js are
+  // hand-written journeys listed in flows/<app>/manifest.json.
+  testMatch: ['panel.spec.js', 'flows/**/*.spec.js'],
   outputDir: path.join(runDir, 'artifacts'),
   timeout: cfg.test_timeout_ms || 60_000,
   retries: cfg.retries ?? 1,
@@ -59,6 +61,11 @@ module.exports = defineConfig({
     {
       name: 'mobile-login', grep: /@private\b/, dependencies: ['auth'],
       use: { ...devices['Pixel 7'], storageState: authFile, trace: 'off' },
+    },
+    { name: 'flow', grep: /@flow\b/, use: { ...devices['Desktop Chrome'] } },
+    {
+      name: 'flow-login', grep: /@flowlogin\b/, dependencies: ['auth'],
+      use: { ...devices['Desktop Chrome'], storageState: authFile, trace: 'off' },
     },
   ],
 });
