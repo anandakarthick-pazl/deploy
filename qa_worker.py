@@ -128,7 +128,7 @@ def parse_results(run: TestRun, results_path: Path) -> None:
                 counts[status] = counts.get(status, 0) + 1
 
                 annotations = (last.get("annotations") or []) or (t.get("annotations") or [])
-                screenshot, notes, warned, expected = None, [], False, None
+                screenshot, notes, warned, expected, skip_reason = None, [], False, None, None
                 for a in annotations:
                     kind, desc = a.get("type"), a.get("description") or ""
                     if kind == "screenshot":
@@ -140,6 +140,8 @@ def parse_results(run: TestRun, results_path: Path) -> None:
                         warned = True
                     elif kind == "info":
                         notes.append(f"info: {desc}")
+                    elif kind == "skip" and desc:
+                        skip_reason = f"Not run: {desc}"
                 with_warnings += warned
 
                 # A test that fails before taking its own screenshot still has
@@ -169,7 +171,7 @@ def parse_results(run: TestRun, results_path: Path) -> None:
                            for st in (last.get("steps") or [])][:40] or None,
                     status=status,
                     duration_ms=int(sum(r.get("duration", 0) for r in attempts)),
-                    error=_clean("\n\n".join(errors)),
+                    error=_clean("\n\n".join(errors)) or (skip_reason if status == "skipped" else None),
                     warnings=notes[:50] or None,
                     screenshot=screenshot,
                 ))
