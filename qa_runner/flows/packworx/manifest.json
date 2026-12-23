@@ -21,6 +21,13 @@
       "description": "Logs in as the test account, opens each Add form and clicks Save on the empty form, then enters bad values (invalid email, mobile, PAN, pincode, names of only spaces, negative numbers) one at a time. Each must show its validation message and send nothing to the API \u2014 nothing is saved.",
       "needs_login": true,
       "writes": false
+    },
+    {
+      "id": "packworx/pages",
+      "title": "List, view and edit pages",
+      "description": "Logs in as the test account and, for each module, checks the list page (columns, search with and without a match, Filters, next page), opens the first record's view page and its edit form (filled in, required-field check, Cancel). Nothing is saved. Modules with no records yet show their view/edit tests as Blocked.",
+      "needs_login": true,
+      "writes": false
     }
   ]
 }
