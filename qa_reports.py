@@ -42,6 +42,8 @@ def short_error(err: str | None) -> str:
 
 
 def _module(r) -> str:
+    if r.title.startswith("Form:"):
+        return "Forms"
     if r.title.startswith("Menu:") or r.title.startswith("Sidebar"):
         return "Menus"
     return MODULES.get(r.project, r.project)
