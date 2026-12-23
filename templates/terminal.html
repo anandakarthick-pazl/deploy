@@ -151,7 +151,7 @@
                      title="Reopen output for run #{{ r.id }}">
                     <div class="text-truncate" style="max-width: 260px;">{{ r.command }}</div>
                   </a>
-                  <div class="small-muted">{{ r.started_at.strftime('%H:%M:%S') }} · {{ r.username or '—' }}</div>
+                  <div class="small-muted">{{ r.started_at | localtime('%H:%M:%S') }} · {{ r.username or '—' }}</div>
                 </td>
                 <td>
                   {% if r.status == 'running' %}<span class="badge bg-info-subtle text-info">running</span>

@@ -25,7 +25,8 @@ import subprocess
 import threading
 import traceback
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
@@ -71,9 +72,33 @@ DEPLOY_LOG_DIR.mkdir(parents=True, exist_ok=True)
 # ---------------------------------------------------------------------------
 # Flask app
 # ---------------------------------------------------------------------------
+# Timestamps are STORED as naive UTC (models.py uses datetime.utcnow), which is
+# the right thing to keep in the database — unambiguous and DST-proof. They are
+# converted to the display timezone here, at render time, so the 779 existing
+# rows read correctly too instead of needing a migration.
+APP_TZ = ZoneInfo(os.getenv("APP_TZ", "Asia/Kolkata"))
+
+
+def to_local(value):
+    """Naive-UTC (or aware) datetime -> APP_TZ. Passes through None unchanged."""
+    if value is None:
+        return None
+    if getattr(value, "tzinfo", None) is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(APP_TZ)
+
+
+def localtime_filter(value, fmt="%Y-%m-%d %H:%M"):
+    """Jinja filter: {{ row.started_at | localtime('%Y-%m-%d %H:%M:%S') }}"""
+    local = to_local(value)
+    return local.strftime(fmt) if local else "—"
+
+
 def create_app():
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.secret_key = SECRET_KEY
+    app.jinja_env.filters["localtime"] = localtime_filter
+    app.jinja_env.globals["APP_TZ_NAME"] = str(APP_TZ)
     app.config["SQLALCHEMY_DATABASE_URI"] = (
         f"mysql+pymysql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}?charset=utf8mb4"
     )
@@ -104,6 +129,8 @@ def create_app():
     app.register_blueprint(servers_bp)
     from mirrors import mirrors_bp
     app.register_blueprint(mirrors_bp)
+    from qa import qa_bp
+    app.register_blueprint(qa_bp)
     # Interactive PTY terminal (WebSocket). Attached via flask-sock.
     try:
         from terminal_pty import sock as pty_sock
@@ -1141,6 +1168,19 @@ def _run_deploy(app, repo_name, owner, branch_name, branch_cfg, repo_cfg,
                             f.write(f"\nqueued {len(ids)} mirror push(es): {ids}\n")
                 except Exception:
                     app.logger.exception("mirror push after deploy failed")
+
+            # Playwright tests against the freshly deployed site, when the
+            # branch's suite asks for it. Queued on RabbitMQ; never affects
+            # the deploy's own result.
+            if ctx["success"] and branch_id:
+                try:
+                    from qa import run_for_deploy
+                    run_id = run_for_deploy(branch_id, deploy.id, pusher or "webhook")
+                    if run_id:
+                        with open(log_path, "a", encoding="utf-8") as f:
+                            f.write(f"\nqueued Playwright test run #{run_id}\n")
+                except Exception:
+                    app.logger.exception("test run after deploy failed")
         except Exception:
             err = traceback.format_exc()
             ctx["success"] = False

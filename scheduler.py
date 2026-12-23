@@ -47,7 +47,9 @@ def start_scheduler(app):
     if not _try_acquire_lock():
         app.logger.info("Scheduler already running in another worker (skipping).")
         return
-    _scheduler = BackgroundScheduler(timezone="UTC", daemon=True)
+    # Cron expressions are typed by people in the UI, so they mean local time:
+    # "0 2 * * *" is 2am IST, not 2am UTC (which would run at 07:30 IST).
+    _scheduler = BackgroundScheduler(timezone=os.getenv("APP_TZ", "Asia/Kolkata"), daemon=True)
     _scheduler.start()
 
     # Metric sampler — captures one CPU/memory/disk snapshot per minute and

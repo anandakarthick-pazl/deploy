@@ -86,6 +86,15 @@
               <i class="bi bi-bell-slash"></i>
             </button>
           </form>
+          {% if has_perm('tests.run') %}
+            <a class="btn btn-outline-success btn-sm" href="{{ url_for('qa.start', branch_id=br.id) }}"
+               title="Run Playwright UI / API tests against the deployed site">
+              <i class="bi bi-ui-checks"></i> Run tests
+            </a>
+          {% elif has_perm('tests.manage') %}
+            <a class="btn btn-outline-success btn-sm" href="{{ url_for('qa.suite_edit', branch_id=br.id) }}"
+               title="Configure Playwright tests"><i class="bi bi-ui-checks"></i> Test suite</a>
+          {% endif %}
           <a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin.branch_edit', branch_id=br.id) }}"
              title="Edit branch">
             <i class="bi bi-pencil"></i>
@@ -136,7 +145,7 @@
                   {% if m.last_status == 'success' %}<span class="text-success">success</span>
                   {% elif m.last_status == 'failed' %}<span class="text-danger">failed</span>
                   {% else %}<span class="text-muted">{{ m.last_status.replace('_', ' ') }}</span>{% endif %}
-                  {% if m.last_push_at %}<span class="text-muted">{{ m.last_push_at.strftime('%Y-%m-%d %H:%M') }}</span>{% endif %}
+                  {% if m.last_push_at %}<span class="text-muted">{{ m.last_push_at | localtime('%Y-%m-%d %H:%M') }}</span>{% endif %}
                 {% endif %}
               </div>
               <div class="text-nowrap">

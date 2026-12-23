@@ -396,3 +396,105 @@ class Deploy(db.Model):
     log           = db.Column(db.Text, nullable=True)
     started_at    = db.Column(db.DateTime, default=datetime.utcnow)
     finished_at   = db.Column(db.DateTime, nullable=True)
+
+
+class TestSuite(db.Model):
+    """What a branch's Playwright run checks: UI pages and API endpoints.
+
+    pages       list[{"path": "/login", "name": "Login"}]
+    api_checks  list[{"name", "method", "path", "status", "contains", "body", "max_ms"}]
+    api_headers dict[str, str] sent with every API check (e.g. Authorization)
+    """
+    __tablename__ = "test_suites"
+    __test__ = False   # keep pytest from collecting the Test* models
+    id                  = db.Column(db.Integer, primary_key=True)
+    branch_id           = db.Column(db.Integer, db.ForeignKey("branches.id", ondelete="CASCADE"),
+                                    nullable=False, unique=True)
+    base_url            = db.Column(db.String(512), nullable=True)
+    api_base_url        = db.Column(db.String(512), nullable=True)
+    pages               = db.Column(JSON, nullable=True)
+    private_pages       = db.Column(JSON, nullable=True)   # same shape as pages, opened logged in
+    api_checks          = db.Column(JSON, nullable=True)
+    api_headers         = db.Column(JSON, nullable=True)
+    # Login flow — enabled when path, username and password are all set.
+    login_path            = db.Column(db.String(512), nullable=True)
+    login_username        = db.Column(db.String(255), nullable=True)
+    login_password        = db.Column(db.String(255), nullable=True)
+    login_success         = db.Column(db.String(512), nullable=True)   # "/dashboard" = URL part, else text
+    login_pre_click       = db.Column(db.String(255), nullable=True)   # text of a tab/button to click first
+    login_user_selector   = db.Column(db.String(255), nullable=True)   # empty = auto-detect
+    login_pass_selector   = db.Column(db.String(255), nullable=True)
+    login_submit_selector = db.Column(db.String(255), nullable=True)
+    login_token_key       = db.Column(db.String(128), nullable=True)   # localStorage key; empty = find a JWT
+    login_check_invalid   = db.Column(db.Boolean, nullable=False, default=False)
+    api_use_login         = db.Column(db.Boolean, nullable=False, default=False)
+    strict_console      = db.Column(db.Boolean, nullable=False, default=False)
+    # Read-only: API checks may only GET/HEAD/OPTIONS and page tests block the
+    # browser's write requests, so a run never changes the tested app's data.
+    read_only           = db.Column(db.Boolean, nullable=False, default=True)
+    email_mode          = db.Column(db.String(16), nullable=False, default="always")  # always | failures | never
+    report_recipients   = db.Column(JSON, nullable=True)   # list[str]; empty = branch/repo recipients
+    run_after_deploy    = db.Column(db.Boolean, nullable=False, default=False)
+    after_deploy_preset = db.Column(db.String(16), nullable=False, default="smoke")
+    warmup_seconds      = db.Column(db.Integer, nullable=False, default=10)
+    timeout_seconds     = db.Column(db.Integer, nullable=False, default=900)
+    created_at          = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at          = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    branch = db.relationship("Branch", backref=db.backref("test_suite", uselist=False))
+
+    @property
+    def login_enabled(self) -> bool:
+        return bool(self.login_path and self.login_username and self.login_password)
+
+
+class TestRun(db.Model):
+    __tablename__ = "test_runs"
+    __test__ = False
+    id           = db.Column(db.BigInteger, primary_key=True)
+    branch_id    = db.Column(db.Integer, db.ForeignKey("branches.id", ondelete="SET NULL"), nullable=True)
+    repo_name    = db.Column(db.String(128), nullable=False)
+    branch_name  = db.Column(db.String(128), nullable=False)
+    deploy_id    = db.Column(db.BigInteger, db.ForeignKey("deploys.id", ondelete="SET NULL"), nullable=True)
+    preset       = db.Column(db.String(16), nullable=False, default="custom")
+    selection    = db.Column(JSON, nullable=True)    # {"projects": [...], "pages": [...], "api_checks": [...]}
+    status       = db.Column(db.Enum("queued", "running", "cancelling", "passed", "failed",
+                                     "error", "cancelled"), nullable=False, default="queued")
+    triggered_by = db.Column(db.String(128), nullable=True)
+    trigger_type = db.Column(db.String(24), nullable=False, default="manual")
+    total        = db.Column(db.Integer, nullable=False, default=0)
+    passed       = db.Column(db.Integer, nullable=False, default=0)
+    failed       = db.Column(db.Integer, nullable=False, default=0)
+    skipped      = db.Column(db.Integer, nullable=False, default=0)
+    flaky        = db.Column(db.Integer, nullable=False, default=0)
+    warnings     = db.Column(db.Integer, nullable=False, default=0)
+    duration_ms  = db.Column(db.Integer, nullable=True)
+    error        = db.Column(db.Text, nullable=True)
+    emailed_to   = db.Column(db.String(1024), nullable=True)
+    emailed_at   = db.Column(db.DateTime, nullable=True)
+    email_error  = db.Column(db.String(1024), nullable=True)
+    created_at   = db.Column(db.DateTime, default=datetime.utcnow)
+    started_at   = db.Column(db.DateTime, nullable=True)
+    finished_at  = db.Column(db.DateTime, nullable=True)
+
+    results = db.relationship("TestResult", backref="run", cascade="all, delete-orphan",
+                              lazy="selectin", order_by="TestResult.id")
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in ("queued", "running", "cancelling")
+
+
+class TestResult(db.Model):
+    __tablename__ = "test_results"
+    __test__ = False
+    id          = db.Column(db.BigInteger, primary_key=True)
+    run_id      = db.Column(db.BigInteger, db.ForeignKey("test_runs.id", ondelete="CASCADE"), nullable=False)
+    project     = db.Column(db.String(32), nullable=False)     # desktop | mobile | api
+    suite       = db.Column(db.String(16), nullable=False)     # ui | api
+    title       = db.Column(db.String(512), nullable=False)
+    status      = db.Column(db.String(16), nullable=False)     # passed | failed | skipped | flaky
+    duration_ms = db.Column(db.Integer, nullable=True)
+    error       = db.Column(db.Text, nullable=True)
+    warnings    = db.Column(JSON, nullable=True)               # list[str]
+    screenshot  = db.Column(db.String(512), nullable=True)     # file name inside the run dir

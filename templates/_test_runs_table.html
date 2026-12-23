@@ -1,0 +1,42 @@
+{# Shared by test_start.html (recent runs) and test_runs.html (history). Expects `runs` or `recent`. #}
+{% set rows = recent if recent is defined and recent else runs %}
+{% set BADGE = {'queued': 'bg-secondary', 'running': 'bg-warning-subtle text-warning',
+                'cancelling': 'bg-warning-subtle text-warning', 'passed': 'bg-success-subtle text-success',
+                'failed': 'bg-danger-subtle text-danger', 'error': 'bg-danger', 'cancelled': 'bg-secondary'} %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead>
+        <tr>
+          <th>#</th><th>Repo / branch</th><th>Status</th><th>Result</th><th>Tests</th>
+          <th>Triggered</th><th>Started</th><th>Duration</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          <tr>
+            <td><a href="{{ url_for('qa.run_detail', run_id=r.id) }}">#{{ r.id }}</a></td>
+            <td><code>{{ r.repo_name }}</code> / <code>{{ r.branch_name }}</code></td>
+            <td><span class="badge {{ BADGE.get(r.status, 'bg-secondary') }}">{{ r.status }}</span></td>
+            <td class="small">
+              {% if r.total %}
+                <span class="text-success">{{ r.passed }} passed</span>
+                {% if r.failed %} · <span class="text-danger">{{ r.failed }} failed</span>{% endif %}
+                {% if r.flaky %} · <span class="text-warning">{{ r.flaky }} flaky</span>{% endif %}
+                {% if r.warnings %} · <span class="text-muted">{{ r.warnings }} with warnings</span>{% endif %}
+              {% else %}—{% endif %}
+            </td>
+            <td class="small">{{ (r.selection or {}).get('projects', [])|join(', ') }} <span class="text-muted">({{ r.preset }})</span></td>
+            <td class="small">{{ r.triggered_by or '—' }} <span class="text-muted">{{ r.trigger_type }}</span>
+              {% if r.deploy_id %}<a href="{{ url_for('admin.deploy_detail', deploy_id=r.deploy_id) }}" class="small">deploy #{{ r.deploy_id }}</a>{% endif %}
+            </td>
+            <td class="small text-nowrap">{{ r.created_at | localtime('%Y-%m-%d %H:%M') }}</td>
+            <td class="small">{{ '%.1fs'|format(r.duration_ms / 1000) if r.duration_ms else '—' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8" class="text-muted fst-italic p-3">No test runs yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

@@ -49,7 +49,7 @@
       <tbody>
         {% for e in items %}
           <tr>
-            <td class="ps-3 small-muted">{{ e.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="ps-3 small-muted">{{ e.created_at | localtime('%Y-%m-%d %H:%M:%S') }}</td>
             <td>{{ e.username or '—' }}</td>
             <td><code>{{ e.action }}</code></td>
             <td>

@@ -18,3 +18,6 @@ static/uploads/*
 !static/uploads/.gitkeep
 *.log
 instance/
+
+# Playwright runner deps (installed in place, see qa_runner/package.json)
+qa_runner/node_modules/

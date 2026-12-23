@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}Test suite · {{ branch.repo.name }}/{{ branch.name }} · Packwork Deploy{% endblock %}
+{% set f = form or {} %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('admin.dashboard') }}">Dashboard</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('admin.repo_detail', repo_id=branch.repo.id) }}">{{ branch.repo.owner }}/{{ branch.repo.name }}</a></li>
+    <li class="breadcrumb-item active">Test suite · {{ branch.name }}</li>
+  </ol>
+</nav>
+
+<div class="row justify-content-center">
+  <div class="col-lg-10">
+    <h3>Playwright test suite <small class="text-muted">· <code>{{ branch.name }}</code></small></h3>
+    <p class="small-muted">
+      Tests run against the <b>deployed</b> site — they open real pages in headless Chrome and call real APIs.
+      Point them at a testing environment, not production.
+    </p>
+
+    <form method="post" class="card mt-3">
+      <div class="card-body">
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label">Site URL (for UI pages)</label>
+            <input class="form-control mono" name="base_url" placeholder="https://testing-packworx.pazl.info"
+                   value="{{ f.get('base_url') if form else (suite.base_url if suite else '') or '' }}">
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label">API URL (for API checks)</label>
+            <input class="form-control mono" name="api_base_url" placeholder="https://api-testing-packworx.pazl.info"
+                   value="{{ f.get('api_base_url') if form else (suite.api_base_url if suite else '') or '' }}">
+            <div class="form-text">Leave empty to use the Site URL.</div>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label"><i class="bi bi-window"></i> UI pages</label>
+          <div class="form-text mb-1">
+            One per line: <code>/path | Name | text that must appear</code> — name and text are optional.
+            Each page must load with HTTP &lt; 400, not be blank, and throw no uncaught JavaScript errors.
+            A full-page screenshot is saved for every page.
+          </div>
+          <textarea class="form-control mono" name="pages" rows="6"
+                    placeholder="/ | Home&#10;/login | Login | Sign in">{{ f.get('pages') if form else pages_text(suite.pages if suite else []) }}</textarea>
+        </div>
+
+        {% macro lv(name) %}{{ (form.get(name) if form else (suite[name] if suite else '')) or '' }}{% endmacro %}
+        <div class="border rounded p-3 mb-3">
+          <h6 class="mb-1"><i class="bi bi-box-arrow-in-right"></i> Login flow <span class="text-muted fw-normal">(optional)</span></h6>
+          <div class="form-text mb-3">
+            Playwright logs in once with a <b>test account</b>, then opens the pages below as that user.
+            Fields are found automatically; fill in the advanced options only if the login form is unusual.
+            Use a dedicated test account on the testing environment — never a real user's password.
+          </div>
+          <div class="row">
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Login page</label>
+              <input class="form-control mono" name="login_path" placeholder="/login" value="{{ lv('login_path') }}">
+              <div class="form-text">Leave empty to turn the login flow off (also forgets the saved password).</div>
+            </div>
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Test username / email</label>
+              <input class="form-control" name="login_username" autocomplete="off" value="{{ lv('login_username') }}">
+            </div>
+            <div class="col-md-4 mb-3">
+              <label class="form-label">Test password</label>
+              <input class="form-control" type="password" name="login_password" autocomplete="new-password"
+                     placeholder="{{ '•••••••• saved — leave blank to keep' if suite and suite.login_password else '' }}">
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label class="form-label">After login, expect</label>
+              <input class="form-control" name="login_success" placeholder="/dashboard  or  Welcome back" value="{{ lv('login_success') }}">
+              <div class="form-text">Starting with <code>/</code> = the URL must contain it; otherwise text that must appear.
+                Empty = the page must leave the login screen.</div>
+            </div>
+            <div class="col-md-6 mb-3">
+              <label class="form-label">Click first (optional)</label>
+              <input class="form-control" name="login_pre_click" placeholder="Company Admin" value="{{ lv('login_pre_click') }}">
+              <div class="form-text">Text of a tab or button to click before typing, e.g. a login type switch.</div>
+            </div>
+          </div>
+          <details class="mb-3" {% if lv('login_user_selector') or lv('login_pass_selector') or lv('login_submit_selector') or lv('login_token_key') %}open{% endif %}>
+            <summary class="small">Advanced: field selectors and token</summary>
+            <div class="row mt-2">
+              <div class="col-md-3 mb-2">
+                <label class="form-label small">Username field</label>
+                <input class="form-control form-control-sm mono" name="login_user_selector" placeholder="auto" value="{{ lv('login_user_selector') }}">
+              </div>
+              <div class="col-md-3 mb-2">
+                <label class="form-label small">Password field</label>
+                <input class="form-control form-control-sm mono" name="login_pass_selector" placeholder="auto" value="{{ lv('login_pass_selector') }}">
+              </div>
+              <div class="col-md-3 mb-2">
+                <label class="form-label small">Submit button</label>
+                <input class="form-control form-control-sm mono" name="login_submit_selector" placeholder="auto" value="{{ lv('login_submit_selector') }}">
+              </div>
+              <div class="col-md-3 mb-2">
+                <label class="form-label small">Token storage key</label>
+                <input class="form-control form-control-sm mono" name="login_token_key" placeholder="auto (finds a JWT)" value="{{ lv('login_token_key') }}">
+              </div>
+            </div>
+            <div class="form-text">Selectors are CSS, e.g. <code>#email</code> or <code>input[name=username]</code>.
+              The token key is the localStorage/sessionStorage key holding the API token, e.g. <code>authToken</code>.</div>
+          </details>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="login_check_invalid" id="login_check_invalid"
+                   {% if (form and f.get('login_check_invalid')) or (not form and suite and suite.login_check_invalid) %}checked{% endif %}>
+            <label class="form-check-label" for="login_check_invalid">
+              Also check that a <b>wrong password is rejected</b>
+              <span class="text-muted">— makes one failed login attempt per run; skip it if the app locks accounts after failures.</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label"><i class="bi bi-shield-lock"></i> Pages that need login</label>
+          <div class="form-text mb-1">
+            Same format as UI pages. Opened as the logged-in test user; also fails if the page sends the user back to login.
+          </div>
+          <textarea class="form-control mono" name="private_pages" rows="5"
+                    placeholder="/dashboard | Dashboard&#10;/sales-orders | Sales orders | Sales Order">{{ f.get('private_pages') if form else pages_text(suite.private_pages if suite else []) }}</textarea>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label"><i class="bi bi-plug"></i> API checks</label>
+          <div class="form-text mb-1">
+            One per line: <code>METHOD /path | expected status | Name | body must contain | max ms | JSON body</code>.
+            Only the first part is required; with no status, anything below 400 passes.
+            Several statuses can be allowed: <code>200 401</code>.
+          </div>
+          <textarea class="form-control mono" name="api_checks" rows="6"
+                    placeholder="GET /health | 200 | Health check | ok | 2000&#10;POST /auth/login | 401 | Login rejects bad password | | | {&quot;email&quot;:&quot;x@y.z&quot;,&quot;password&quot;:&quot;wrong&quot;}">{{ f.get('api_checks') if form else api_checks_text(suite.api_checks if suite else []) }}</textarea>
+        </div>
+
+        <div class="mb-3">
+          <label class="form-label">API headers (optional)</label>
+          <div class="form-text mb-1">
+            One per line: <code>Name: value</code>, sent with every API check — e.g. a test account's
+            <code>Authorization: Bearer …</code>. Never use a production token.
+          </div>
+          <textarea class="form-control mono" name="api_headers" rows="2">{{ f.get('api_headers') if form else headers_text(suite.api_headers if suite else {}) }}</textarea>
+        </div>
+
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="api_use_login" id="api_use_login"
+                 {% if (form and f.get('api_use_login')) or (not form and suite and suite.api_use_login) %}checked{% endif %}>
+          <label class="form-check-label" for="api_use_login">
+            <b>Call APIs as the logged-in user</b> — send the login's cookies and token
+            (<code>Authorization: Bearer …</code>) with every API check, unless a header above already sets Authorization.
+            API checks then wait for the login test, and are skipped if it fails.
+          </label>
+        </div>
+
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="strict_console" id="strict_console"
+                 {% if (form and f.get('strict_console')) or (not form and suite and suite.strict_console) %}checked{% endif %}>
+          <label class="form-check-label" for="strict_console">
+            <b>Strict mode</b> — fail a page on any browser console error or failed request (4xx/5xx).
+            Off: these are shown as warnings only.
+          </label>
+        </div>
+
+        <div class="form-check mb-3">
+          <input class="form-check-input" type="checkbox" name="read_only" id="read_only"
+                 {% if (form and f.get('read_only')) or (not form and (not suite or suite.read_only)) %}checked{% endif %}>
+          <label class="form-check-label" for="read_only">
+            <b>Read-only mode</b> <span class="badge bg-success-subtle text-success">recommended</span>
+            — tests never change the app's data: API checks may only use GET / HEAD / OPTIONS, and while pages
+            are tested the browser's POST / PUT / PATCH / DELETE requests are blocked (listed as warnings).
+            Only the login itself is sent.
+          </label>
+        </div>
+
+        <hr>
+        <h6><i class="bi bi-envelope"></i> Email the report</h6>
+        <div class="row">
+          <div class="col-md-5 mb-3">
+            <label class="form-label">When</label>
+            {% set em = f.get('email_mode') if form else (suite.email_mode if suite else 'always') %}
+            <select class="form-select" name="email_mode">
+              {% for key, label in email_modes.items() %}
+                <option value="{{ key }}" {% if em == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-7 mb-3">
+            <label class="form-label">Report recipients</label>
+            <input class="form-control" name="report_recipients" placeholder="you@company.com, qa@company.com"
+                   value="{{ f.get('report_recipients') if form else ((suite.report_recipients or [])|join(', ') if suite else '') }}">
+            <div class="form-text">Comma-separated. Empty = the branch's deploy recipients, then the repo's.</div>
+          </div>
+        </div>
+
+        <hr>
+        <h6>After every successful deploy</h6>
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="run_after_deploy" id="run_after_deploy"
+                 {% if (form and f.get('run_after_deploy')) or (not form and suite and suite.run_after_deploy) %}checked{% endif %}>
+          <label class="form-check-label" for="run_after_deploy">
+            Run tests automatically after each successful deploy of this branch
+          </label>
+        </div>
+        <div class="row">
+          <div class="col-md-4 mb-3">
+            <label class="form-label">Tests to run</label>
+            {% set cur = f.get('after_deploy_preset') if form else (suite.after_deploy_preset if suite else 'smoke') %}
+            <select class="form-select" name="after_deploy_preset">
+              {% for key, p in presets.items() if key != 'custom' %}
+                <option value="{{ key }}" {% if cur == key %}selected{% endif %}>{{ p[0] }} — {{ p[1] }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4 mb-3">
+            <label class="form-label">Wait before testing (seconds)</label>
+            <input class="form-control" type="number" min="0" max="300" name="warmup_seconds"
+                   value="{{ f.get('warmup_seconds') if form else (suite.warmup_seconds if suite else 10) }}">
+            <div class="form-text">Gives pm2 time to restart the app.</div>
+          </div>
+          <div class="col-md-4 mb-3">
+            <label class="form-label">Run time limit (seconds)</label>
+            <input class="form-control" type="number" min="60" max="3600" name="timeout_seconds"
+                   value="{{ f.get('timeout_seconds') if form else (suite.timeout_seconds if suite else 900) }}">
+          </div>
+        </div>
+      </div>
+      <div class="card-footer d-flex justify-content-end gap-2">
+        <a class="btn btn-outline-secondary" href="{{ url_for('admin.repo_detail', repo_id=branch.repo.id) }}">Cancel</a>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg"></i> Save suite</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

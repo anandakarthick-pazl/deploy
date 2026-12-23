@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Test run #{{ run.id }} · Packwork Deploy{% endblock %}
+{% set BADGE = {'queued': 'bg-secondary', 'running': 'bg-warning-subtle text-warning',
+                'cancelling': 'bg-warning-subtle text-warning', 'passed': 'bg-success-subtle text-success',
+                'failed': 'bg-danger-subtle text-danger', 'error': 'bg-danger', 'cancelled': 'bg-secondary',
+                'flaky': 'bg-warning-subtle text-warning', 'skipped': 'bg-secondary'} %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('admin.dashboard') }}">Dashboard</a></li>
+    {% if branch %}
+      <li class="breadcrumb-item"><a href="{{ url_for('admin.repo_detail', repo_id=branch.repo.id) }}">{{ branch.repo.owner }}/{{ branch.repo.name }}</a></li>
+    {% endif %}
+    <li class="breadcrumb-item"><a href="{{ url_for('qa.runs') }}">Test runs</a></li>
+    <li class="breadcrumb-item active">#{{ run.id }}</li>
+  </ol>
+</nav>
+
+<div class="card mb-3">
+  <div class="card-body">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+      <div>
+        <h4 class="mb-1">
+          Test run #{{ run.id }} · {{ run.repo_name }}/{{ run.branch_name }}
+          <span id="status-badge" class="badge {{ BADGE.get(run.status, 'bg-secondary') }} ms-1">{{ run.status }}</span>
+          <span id="auto-refresh-pill" class="badge bg-info-subtle text-info ms-1" {% if not run.is_active %}hidden{% endif %}>
+            <i class="bi bi-arrow-clockwise"></i> auto-refreshing
+          </span>
+        </h4>
+        <div class="small-muted">
+          {{ (run.selection or {}).get('projects', [])|join(' · ') }} ({{ run.preset }})
+          · triggered by <b>{{ run.triggered_by or '—' }}</b> ({{ run.trigger_type }})
+          {% if run.deploy_id %}after <a href="{{ url_for('admin.deploy_detail', deploy_id=run.deploy_id) }}">deploy #{{ run.deploy_id }}</a>{% endif %}
+          · {{ run.created_at | localtime('%Y-%m-%d %H:%M:%S') }}
+          {% if run.duration_ms %} · {{ '%.1f'|format(run.duration_ms / 1000) }}s{% endif %}
+        </div>
+      </div>
+      <div class="d-flex gap-2 align-items-start">
+        {% if run.total %}
+          <div class="text-end me-2">
+            <div class="h4 mb-0"><span class="text-success">{{ run.passed }}</span>/{{ run.total }}</div>
+            <div class="small-muted">passed{% if run.failed %} · <span class="text-danger">{{ run.failed }} failed</span>{% endif %}</div>
+          </div>
+        {% endif %}
+        {% if has_report %}
+          <a class="btn btn-outline-primary btn-sm" href="{{ url_for('qa.run_report', run_id=run.id) }}" target="_blank" rel="noopener">
+            <i class="bi bi-file-earmark-bar-graph"></i> Playwright report
+          </a>
+        {% endif %}
+        {% if run.is_active and has_perm('tests.run') %}
+          <form method="post" action="{{ url_for('qa.run_cancel', run_id=run.id) }}"
+                data-confirm="Stop test run #{{ run.id }}?" data-confirm-ok="Stop run">
+            <button class="btn btn-outline-danger btn-sm" type="submit"><i class="bi bi-stop-fill"></i> Stop</button>
+          </form>
+        {% endif %}
+        {% if not run.is_active and branch and has_perm('tests.run') %}
+          <a class="btn btn-success btn-sm" href="{{ url_for('qa.start', branch_id=branch.id) }}"><i class="bi bi-arrow-repeat"></i> Run again</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="small-muted mt-2">
+      {% if run.emailed_at %}<i class="bi bi-envelope-check text-success"></i> Emailed {{ run.emailed_at | localtime('%H:%M:%S') }} to {{ run.emailed_to }}{% endif %}
+      {% if run.email_error %}<span class="text-danger"><i class="bi bi-envelope-x"></i> Email failed: {{ run.email_error }}</span>{% endif %}
+    </div>
+
+    <div id="error-row" class="alert alert-danger mt-3 mb-0" {% if not run.error %}hidden{% endif %}>
+      <i class="bi bi-exclamation-triangle"></i> <span id="error-text" style="white-space: pre-wrap;">{{ run.error or '' }}</span>
+    </div>
+  </div>
+</div>
+
+{% if run.results %}
+  <div class="card mb-3">
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Test</th><th>Where</th><th>Status</th><th>Time</th><th>Screenshot</th></tr></thead>
+        <tbody>
+          {% for t in run.results|sort(attribute='status', reverse=False)|sort(attribute='suite') %}
+            <tr>
+              <td>
+                {{ t.title }}
+                {% if t.error %}
+                  <pre class="small text-danger mb-0 mt-1" style="white-space: pre-wrap; max-height: 12em; overflow-y: auto;">{{ t.error }}</pre>
+                {% endif %}
+                {% if t.warnings %}
+                  <details class="small mt-1">
+                    <summary class="text-muted">{{ t.warnings|length }} note(s)</summary>
+                    <ul class="mb-0">{% for w in t.warnings %}<li class="{{ 'text-muted' if w.startswith('info:') else 'text-warning' }}">{{ w }}</li>{% endfor %}</ul>
+                  </details>
+                {% endif %}
+              </td>
+              <td class="small text-nowrap">
+                {% if t.project.startswith('desktop') %}<i class="bi bi-display"></i>{% elif t.project.startswith('mobile') %}<i class="bi bi-phone"></i>{% elif t.suite == 'login' %}<i class="bi bi-box-arrow-in-right"></i>{% else %}<i class="bi bi-plug"></i>{% endif %}
+                {% if t.project.endswith('-login') %}<i class="bi bi-shield-lock" title="logged in"></i>{% endif %}
+                {{ t.project }}
+              </td>
+              <td><span class="badge {{ BADGE.get(t.status, 'bg-secondary') }}">{{ t.status }}</span></td>
+              <td class="small text-nowrap">{{ '%.1fs'|format(t.duration_ms / 1000) if t.duration_ms else '—' }}</td>
+              <td>
+                {% if t.screenshot %}
+                  <a href="{{ url_for('qa.run_screenshot', run_id=run.id, filename=t.screenshot) }}" target="_blank" rel="noopener">
+                    <img src="{{ url_for('qa.run_screenshot', run_id=run.id, filename=t.screenshot) }}" alt="screenshot of {{ t.title }}"
+                         style="width: 120px; max-height: 80px; object-fit: cover; object-position: top; border: 1px solid var(--bs-border-color); border-radius: 4px;">
+                  </a>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+
+<div class="card">
+  <div class="card-body p-0">
+    <pre id="log-pre" style="background:#0b1020; color:#d4d4d4; padding: 14px; margin: 0;
+                             font-size: 12.5px; line-height: 1.4; max-height: 60vh; overflow-y: auto;
+                             white-space: pre-wrap; word-break: break-all; border-radius: 6px;">{{ log or ('(waiting for the test worker…)' if run.is_active else '(no log)') }}</pre>
+  </div>
+</div>
+
+{% if run.is_active %}
+<script>
+(function () {
+  const logEl = document.getElementById('log-pre');
+  const badge = document.getElementById('status-badge');
+  function poll() {
+    fetch("{{ url_for('qa.run_status', run_id=run.id) }}", { cache: 'no-store' })
+      .then(r => r.json())
+      .then(d => {
+        if (d.log) {
+          const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 30;
+          logEl.textContent = d.log;
+          if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+        }
+        badge.textContent = d.status;
+        // Reload once finished so the results table and report link appear.
+        if (d.done) { window.location.reload(); return; }
+        setTimeout(poll, 2000);
+      })
+      .catch(() => setTimeout(poll, 5000));
+  }
+  logEl.scrollTop = logEl.scrollHeight;
+  poll();
+})();
+</script>
+{% endif %}
+{% endblock %}

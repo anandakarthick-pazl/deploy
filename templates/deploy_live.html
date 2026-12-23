@@ -24,7 +24,7 @@
         </h4>
         <div class="small-muted">
           Pusher: <b>{{ d.pusher or '—' }}</b> ·
-          Started: {{ d.started_at.strftime('%Y-%m-%d %H:%M:%S') }}
+          Started: {{ d.started_at | localtime('%Y-%m-%d %H:%M:%S') }}
           · {{ d.commit_msg or '' }}
         </div>
       </div>

@@ -28,7 +28,7 @@
         <div class="small-muted">
           Remote: <code>{{ push.remote_url }}</code> · branch <code>{{ push.target_branch }}</code><br>
           Triggered by <b>{{ push.triggered_by or '—' }}</b> ({{ push.trigger_type }})
-          · {{ push.started_at.strftime('%Y-%m-%d %H:%M:%S') }}
+          · {{ push.started_at | localtime('%Y-%m-%d %H:%M:%S') }}
           {% if push.source_sha %} · source <code>{{ push.source_sha[:10] }}</code>{% endif %}
         </div>
       </div>

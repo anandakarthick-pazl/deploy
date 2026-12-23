@@ -49,6 +49,55 @@ commits syncs git and stops there.
 `auto_deploy = false` short-circuits before step 1: it records an `awaiting`
 deploy and emails for approval instead.
 
+## Playwright testing
+
+Each branch can have a **test suite**: UI pages to open and API endpoints to
+call on the *deployed* site. **Run tests** on the repo page lets you pick a
+preset (Smoke, Full, UI only, API only) or individual pages and checks.
+
+```
+panel (qa.py) → RabbitMQ vhost "packwork", queue packwork.test_runs
+             → packwork-test-worker.service (qa_worker.py, user packwork-qa)
+             → npx playwright test in qa_runner/ → results back in MySQL
+```
+
+| | |
+|---|---|
+| Worker service | `packwork-test-worker.service` (unit file in this repo), runs as `packwork-qa`, not root |
+| Queue | `AMQP_URL` in `/etc/packwork-deploy.env`; RabbitMQ user `packwork_deploy`, vhost `packwork` |
+| Runner | `qa_runner/` — `@playwright/test` pinned; `npm install` there after a fresh checkout |
+| Browsers | `/var/lib/packwork-deploy/playwright/browsers` (`PLAYWRIGHT_BROWSERS_PATH`) |
+| Reports, screenshots | `/var/lib/packwork-deploy/test-runs/<run id>/` |
+| Run logs | `/var/log/packwork-deploy/tests/<run id>.log` |
+
+Page checks fail on HTTP ≥ 400, a blank page, or an uncaught JavaScript error.
+Console errors and failed requests are warnings unless the suite is in strict
+mode. Ticking *run after every deploy* queues the suite after each successful
+deploy; a test failure never changes the deploy's own result.
+
+**Login flow.** A suite can hold a test account (stored per branch; the Run
+tests page can change it, and an empty password keeps the saved one). The
+`auth` project logs in once, saves the session, and the *pages that need
+login* (and, optionally, API checks with the found token) run as that user.
+If the login fails, those tests are skipped and say why. The password is
+typed through the DOM, not `fill()`, so it never appears in the report, and
+logged-in projects keep no trace.
+
+**Read-only mode** (default on): API checks may only GET/HEAD/OPTIONS, and in
+the browser every other request is answered locally with an empty 200 and
+listed as a warning — it never reaches the app. Only the login form's own
+submit is let through (until the page navigates, at most 3 requests).
+
+**Email.** With *always*, a "Testing started" mail when the worker picks a run
+up and the report when it ends (failed-page screenshots attached); *failures*
+sends only failed reports. Recipients: the suite's, else the branch's, else
+the repo's deploy recipients. Same SMTP settings as deploy mails.
+
+This server cannot reach its own public IPv4 (no NAT hairpin), so for test
+runs only, every hostname in nginx's `server_name` lines is mapped to
+127.0.0.1 — Chromium via `--host-resolver-rules`, API checks via
+`qa_runner/local-hosts.js`. TLS and Host headers are unchanged.
+
 ## Layout
 
 | Module | Purpose |
@@ -63,6 +112,7 @@ deploy and emails for approval instead.
 | `auth.py` / `permissions.py` | login, TOTP, 27-key RBAC |
 | `api.py` | bearer-token API for programmatic deploys |
 | `scheduler.py` | APScheduler cron builds + metrics sampling |
+| `qa.py` / `qa_queue.py` / `qa_worker.py` | Playwright test suites, RabbitMQ publish, test worker |
 
 Permissions are defined in code (`permissions.py`); roles in the database just
 map to those keys. `is_admin` bypasses every check.

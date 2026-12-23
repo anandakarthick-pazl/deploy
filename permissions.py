@@ -32,6 +32,11 @@ PERMISSIONS = [
     ("mirrors.push",        "Push a branch to a mirror repository", "Projects"),
     ("mirrors.manage",      "Add / edit / delete mirror targets", "Projects"),
 
+    # Playwright testing
+    ("tests.view",          "View Playwright test runs + reports", "Testing"),
+    ("tests.run",           "Start / cancel test runs",         "Testing"),
+    ("tests.manage",        "Edit a branch's test suite (pages, API checks)", "Testing"),
+
     # Admin / config
     ("users.view",          "View users",                       "Admin"),
     ("users.manage",        "Create / edit / delete users + roles", "Admin"),

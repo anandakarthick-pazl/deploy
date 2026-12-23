@@ -38,7 +38,7 @@
       <tbody>
         {% for d in awaiting %}
           <tr>
-            <td class="ps-3 small-muted">{{ d.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="ps-3 small-muted">{{ d.started_at | localtime('%Y-%m-%d %H:%M') }}</td>
             <td><b>#{{ d.build_number or '—' }}</b></td>
             <td><code>{{ d.repo_name }}</code> / <code>{{ d.branch_name }}</code></td>
             <td>{% if d.commit_sha %}<code>{{ d.commit_sha[:7] }}</code>{% endif %}</td>
@@ -121,7 +121,7 @@
             {% if last_deploys[repo.id] %}
               · last: <b>#{{ last_deploys[repo.id].build_number or '—' }}</b>
               {{ status_badge(last_deploys[repo.id].status) }}
-              <span>{{ last_deploys[repo.id].started_at.strftime('%Y-%m-%d %H:%M') }}</span>
+              <span>{{ last_deploys[repo.id].started_at | localtime('%Y-%m-%d %H:%M') }}</span>
               on <code>{{ last_deploys[repo.id].branch_name }}</code>
             {% endif %}
           </div>
@@ -201,7 +201,7 @@
           <tbody id="recent-deploys-body">
             {% for d in recent %}
               <tr>
-                <td class="small-muted">{{ d.started_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                <td class="small-muted">{{ d.started_at | localtime('%Y-%m-%d %H:%M:%S') }}</td>
                 <td><b>#{{ d.build_number or '—' }}</b></td>
                 <td><code>{{ d.repo_name }}</code> / <code>{{ d.branch_name }}</code></td>
                 <td>{{ status_badge(d.status) }}</td>

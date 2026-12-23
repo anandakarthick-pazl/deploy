@@ -111,7 +111,7 @@
       <tbody>
         {% for d in items %}
           <tr>
-            <td class="ps-3 small-muted">{{ d.started_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+            <td class="ps-3 small-muted">{{ d.started_at | localtime('%Y-%m-%d %H:%M:%S') }}</td>
             <td><b>#{{ d.build_number or '—' }}</b></td>
             <td><code>{{ d.repo_name }}</code> / <code>{{ d.branch_name }}</code></td>
             <td>{{ status_badge(d.status) }}</td>
