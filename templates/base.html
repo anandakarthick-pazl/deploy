@@ -528,6 +528,10 @@
       <a class="nav-link {% if request.endpoint and request.endpoint.startswith('admin.deploy') %}active{% endif %}"
          href="{{ url_for('admin.deploys') }}"><i class="bi bi-clock-history"></i> Deploys</a>
     {% endif %}
+    {% if has_perm('tests.view') %}
+      <a class="nav-link {% if request.endpoint and request.endpoint.startswith('qa.') %}active{% endif %}"
+         href="{{ url_for('qa.runs') }}"><i class="bi bi-ui-checks"></i> Test runs</a>
+    {% endif %}
     {% if has_perm('mirrors.view') %}
       <a class="nav-link {% if request.endpoint and request.endpoint.startswith('mirrors.') %}active{% endif %}"
          href="{{ url_for('mirrors.mirror_history') }}"><i class="bi bi-arrow-up-right-square"></i> Mirror pushes</a>

@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% block title %}Run tests · {{ branch.repo.name }}/{{ branch.name }} · Packwork Deploy{% endblock %}
+{% block content %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('admin.dashboard') }}">Dashboard</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('admin.repo_detail', repo_id=branch.repo.id) }}">{{ branch.repo.owner }}/{{ branch.repo.name }}</a></li>
+    <li class="breadcrumb-item active">Run tests · {{ branch.name }}</li>
+  </ol>
+</nav>
+
+<div class="d-flex justify-content-between align-items-end mb-3">
+  <div>
+    <h3 class="mb-1"><i class="bi bi-ui-checks"></i> Start testing <small class="text-muted">· <code>{{ branch.name }}</code></small></h3>
+    <div class="small-muted">
+      Site <code>{{ suite.base_url or '—' }}</code> · API <code>{{ suite.api_base_url or suite.base_url or '—' }}</code>
+      {% if suite.run_after_deploy %} · <span class="badge bg-info-subtle text-info"><i class="bi bi-lightning-charge"></i> runs after every deploy</span>{% endif %}
+      {% if suite.read_only %} · <span class="badge bg-success-subtle text-success" title="No write requests reach the app"><i class="bi bi-shield-check"></i> read-only</span>
+      {% else %} · <span class="badge bg-warning-subtle text-warning"><i class="bi bi-exclamation-triangle"></i> read/write</span>{% endif %}
+      <br>
+      {% if suite.email_mode == 'never' %}<i class="bi bi-envelope-slash"></i> no email
+      {% else %}<i class="bi bi-envelope"></i> {{ 'start + report' if suite.email_mode == 'always' else 'report on failure' }} →
+        {{ (suite.report_recipients or (branch.recipients or branch.repo.recipients or ['MAIL_TO']))|join(', ') }}{% endif %}
+    </div>
+  </div>
+  {% if has_perm('tests.manage') %}
+    <a class="btn btn-outline-primary btn-sm" href="{{ url_for('qa.suite_edit', branch_id=branch.id) }}">
+      <i class="bi bi-pencil"></i> Edit test suite
+    </a>
+  {% endif %}
+</div>
+
+{% if running %}
+  <div class="alert alert-warning">
+    Run <a href="{{ url_for('qa.run_detail', run_id=running.id) }}">#{{ running.id }}</a> is {{ running.status }} —
+    wait for it to finish before starting another.
+  </div>
+{% endif %}
+
+<form method="post" id="start-form" class="card">
+  <div class="card-body">
+    <label class="form-label fw-semibold">Quick select</label>
+    <div class="d-flex flex-wrap gap-2 mb-4">
+      {% for key, p in presets.items() %}
+        <input type="radio" class="btn-check" name="preset" id="preset-{{ key }}" value="{{ key }}"
+               data-projects="{{ (p[2] or [])|join(',') }}" {% if key == 'smoke' %}checked{% endif %}>
+        <label class="btn btn-outline-primary btn-sm" for="preset-{{ key }}" title="{{ p[1] }}">
+          {{ p[0] }}
+        </label>
+      {% endfor %}
+      <span class="small-muted align-self-center ms-2" id="preset-help">{{ presets['smoke'][1] }}</span>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-lg-6">
+        <h6><i class="bi bi-window"></i> UI pages <span class="text-muted">({{ (suite.pages or [])|length }})</span></h6>
+        <div class="d-flex gap-3 mb-2">
+          <div class="form-check">
+            <input class="form-check-input project" type="checkbox" name="project_desktop" id="project_desktop" value="1" checked>
+            <label class="form-check-label" for="project_desktop"><i class="bi bi-display"></i> Desktop</label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input project" type="checkbox" name="project_mobile" id="project_mobile" value="1">
+            <label class="form-check-label" for="project_mobile"><i class="bi bi-phone"></i> Mobile</label>
+          </div>
+        </div>
+        {% if suite.pages %}
+          <div class="border rounded p-2" style="max-height: 320px; overflow-y: auto;">
+            <div class="form-check border-bottom pb-1 mb-1">
+              <input class="form-check-input select-all" type="checkbox" data-target="page" id="all-pages" checked>
+              <label class="form-check-label small fw-semibold" for="all-pages">All pages</label>
+            </div>
+            {% for p in suite.pages %}
+              <div class="form-check">
+                <input class="form-check-input item-page" type="checkbox" name="page" value="{{ loop.index0 }}" id="page-{{ loop.index0 }}" checked>
+                <label class="form-check-label small" for="page-{{ loop.index0 }}">{{ page_label(p) }}
+                  {% if p.expect_text %}<span class="text-muted">· expects “{{ p.expect_text }}”</span>{% endif %}
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="small-muted fst-italic">No pages in the suite.</div>
+        {% endif %}
+      </div>
+
+      <div class="col-lg-6">
+        <h6><i class="bi bi-plug"></i> API checks <span class="text-muted">({{ (suite.api_checks or [])|length }})</span></h6>
+        <div class="form-check mb-2">
+          <input class="form-check-input project" type="checkbox" name="project_api" id="project_api" value="1" checked>
+          <label class="form-check-label" for="project_api">Run API checks</label>
+        </div>
+        {% if suite.api_checks %}
+          <div class="border rounded p-2" style="max-height: 320px; overflow-y: auto;">
+            <div class="form-check border-bottom pb-1 mb-1">
+              <input class="form-check-input select-all" type="checkbox" data-target="check" id="all-checks" checked>
+              <label class="form-check-label small fw-semibold" for="all-checks">All API checks</label>
+            </div>
+            {% for c in suite.api_checks %}
+              <div class="form-check">
+                <input class="form-check-input item-check" type="checkbox" name="check" value="{{ loop.index0 }}" id="check-{{ loop.index0 }}" checked>
+                <label class="form-check-label small" for="check-{{ loop.index0 }}">{{ check_label(c) }}
+                  <span class="text-muted">→ {{ c.status or '< 400' }}</span>
+                </label>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="small-muted fst-italic">No API checks in the suite.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if suite.login_path %}
+      <hr class="my-4">
+      <div class="row g-4">
+        <div class="col-lg-6">
+          <h6><i class="bi bi-box-arrow-in-right"></i> Login</h6>
+          <div class="row g-2 mb-2">
+            <div class="col-sm-6">
+              <label class="form-label small mb-0">Company username / email</label>
+              <input class="form-control form-control-sm" name="login_username" autocomplete="off"
+                     value="{{ suite.login_username or '' }}">
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label small mb-0">Password</label>
+              <input class="form-control form-control-sm" type="password" name="login_password" autocomplete="new-password"
+                     placeholder="{{ '•••••••• saved — blank keeps it' if suite.login_password else 'not saved yet' }}">
+            </div>
+            <div class="form-text mt-0">Saved for this branch — the next Run tests uses the same account.</div>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="run_login" id="run_login" value="1" checked>
+            <label class="form-check-label" for="run_login">
+              Test login on <code>{{ suite.login_path }}</code>
+            </label>
+          </div>
+          {% if suite.login_check_invalid %}
+            <div class="small-muted ms-4">+ checks that a wrong password is rejected</div>
+          {% endif %}
+          {% if suite.api_use_login %}
+            <div class="small-muted ms-4 mt-1"><i class="bi bi-plug"></i> API checks run as this user</div>
+          {% endif %}
+          <div class="small-muted mt-2">Logged-in pages and logged-in API checks always run the login first.</div>
+        </div>
+        <div class="col-lg-6">
+          <h6><i class="bi bi-shield-lock"></i> Pages that need login <span class="text-muted">({{ (suite.private_pages or [])|length }})</span></h6>
+          <div class="small-muted mb-2">Use the Desktop / Mobile ticks above.</div>
+          {% if suite.private_pages %}
+            <div class="border rounded p-2" style="max-height: 320px; overflow-y: auto;">
+              <div class="form-check border-bottom pb-1 mb-1">
+                <input class="form-check-input select-all" type="checkbox" data-target="private" id="all-private" checked>
+                <label class="form-check-label small fw-semibold" for="all-private">All logged-in pages</label>
+              </div>
+              {% for p in suite.private_pages %}
+                <div class="form-check">
+                  <input class="form-check-input item-private" type="checkbox" name="private_page" value="{{ loop.index0 }}" id="private-{{ loop.index0 }}" checked>
+                  <label class="form-check-label small" for="private-{{ loop.index0 }}">{{ page_label(p) }}
+                    {% if p.expect_text %}<span class="text-muted">· expects “{{ p.expect_text }}”</span>{% endif %}
+                  </label>
+                </div>
+              {% endfor %}
+            </div>
+          {% else %}
+            <div class="small-muted fst-italic">No logged-in pages in the suite.</div>
+          {% endif %}
+        </div>
+      </div>
+    {% endif %}
+  </div>
+  <div class="card-footer d-flex justify-content-between align-items-center">
+    <span class="small-muted" id="summary"></span>
+    <div class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" href="{{ url_for('admin.repo_detail', repo_id=branch.repo.id) }}">Cancel</a>
+      <button class="btn btn-success" type="submit" {% if running %}disabled{% endif %}>
+        <i class="bi bi-play-fill"></i> Start testing
+      </button>
+    </div>
+  </div>
+</form>
+
+{% if recent %}
+  <h5 class="mt-4">Recent runs</h5>
+  {% include "_test_runs_table.html" with context %}
+{% endif %}
+
+<script>
+(function () {
+  const form = document.getElementById('start-form');
+  const help = document.getElementById('preset-help');
+  const summary = document.getElementById('summary');
+  const projects = ['desktop', 'mobile', 'api'];
+  const HELP = { {% for key, p in presets.items() %}{{ key|tojson }}: {{ p[1]|tojson }},{% endfor %} };
+
+  function setProjects(list) {
+    projects.forEach(p => { document.getElementById('project_' + p).checked = list.includes(p); });
+  }
+  function update() {
+    const pages = form.querySelectorAll('.item-page:checked').length;
+    const priv = form.querySelectorAll('.item-private:checked').length;
+    const checks = form.querySelectorAll('.item-check:checked').length;
+    const d = document.getElementById('project_desktop').checked;
+    const m = document.getElementById('project_mobile').checked;
+    const a = document.getElementById('project_api').checked;
+    const devices = (d ? 1 : 0) + (m ? 1 : 0);
+    const ui = (pages + priv) * devices;
+    const api = a ? checks : 0;
+    const loginBox = document.getElementById('run_login');
+    const login = loginBox && (loginBox.checked || (priv && devices) || (api && {{ 'true' if suite.api_use_login else 'false' }}))
+      ? 1 + {{ 1 if suite.login_check_invalid else 0 }} : 0;
+    summary.textContent = `${ui + api + login} test(s): ${ui} page test(s), ${api} API check(s)`
+      + (login ? `, ${login} login test(s)` : '');
+  }
+
+  form.querySelectorAll('input[name=preset]').forEach(r => r.addEventListener('change', () => {
+    help.textContent = HELP[r.value] || '';
+    if (r.dataset.projects) setProjects(r.dataset.projects.split(','));
+    update();
+  }));
+  // Changing anything by hand turns the preset into Custom.
+  form.querySelectorAll('.project, .item-page, .item-private, .item-check, #run_login').forEach(el => el.addEventListener('change', () => {
+    document.getElementById('preset-custom').checked = true;
+    help.textContent = HELP.custom;
+    update();
+  }));
+  form.querySelectorAll('.select-all').forEach(el => el.addEventListener('change', () => {
+    form.querySelectorAll('.item-' + el.dataset.target).forEach(cb => { cb.checked = el.checked; });
+    document.getElementById('preset-custom').checked = true;
+    help.textContent = HELP.custom;
+    update();
+  }));
+  update();
+})();
+</script>
+{% endblock %}

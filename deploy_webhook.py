@@ -129,6 +129,8 @@ def create_app():
     app.register_blueprint(servers_bp)
     from mirrors import mirrors_bp
     app.register_blueprint(mirrors_bp)
+    from qa import qa_bp
+    app.register_blueprint(qa_bp)
     # Interactive PTY terminal (WebSocket). Attached via flask-sock.
     try:
         from terminal_pty import sock as pty_sock
@@ -1166,6 +1168,19 @@ def _run_deploy(app, repo_name, owner, branch_name, branch_cfg, repo_cfg,
                             f.write(f"\nqueued {len(ids)} mirror push(es): {ids}\n")
                 except Exception:
                     app.logger.exception("mirror push after deploy failed")
+
+            # Playwright tests against the freshly deployed site, when the
+            # branch's suite asks for it. Queued on RabbitMQ; never affects
+            # the deploy's own result.
+            if ctx["success"] and branch_id:
+                try:
+                    from qa import run_for_deploy
+                    run_id = run_for_deploy(branch_id, deploy.id, pusher or "webhook")
+                    if run_id:
+                        with open(log_path, "a", encoding="utf-8") as f:
+                            f.write(f"\nqueued Playwright test run #{run_id}\n")
+                except Exception:
+                    app.logger.exception("test run after deploy failed")
         except Exception:
             err = traceback.format_exc()
             ctx["success"] = False

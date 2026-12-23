@@ -1,0 +1,6 @@
+{
+  "name": "packwork-qa-runner",
+  "private": true,
+  "description": "Shared Playwright runner for packwork-test-worker. Tests are generated per run from the branch's test suite (see panel.spec.js).",
+  "dependencies": { "@playwright/test": "1.65.2" }
+}

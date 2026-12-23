@@ -1,0 +1,25 @@
+[Unit]
+Description=Packwork Playwright test worker (RabbitMQ consumer)
+After=network.target rabbitmq-server.service mysql.service mariadb.service
+Wants=rabbitmq-server.service
+
+[Service]
+Type=simple
+# Tests only open URLs — no root needed. DB + AMQP settings come from the
+# panel's env file, which systemd reads as root before dropping privileges.
+User=packwork-qa
+Group=packwork-qa
+WorkingDirectory=/srv/code/Source_Code/packworx/deploy
+EnvironmentFile=/etc/packwork-deploy.env
+Environment=HOME=/var/lib/packwork-deploy/playwright
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/code/Source_Code/packworx/deploy/venv/bin/python qa_worker.py
+Restart=always
+RestartSec=5
+# Give a running Playwright child time to be stopped; the unacked message is
+# redelivered when the worker comes back.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
