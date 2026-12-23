@@ -4,7 +4,7 @@
 <h3 class="mb-1">Settings</h3>
 <div class="small-muted mb-3">
   Last updated
-  {% if s.updated_at %}{{ s.updated_at.strftime('%Y-%m-%d %H:%M') }}{% if s.updated_by %} by {{ s.updated_by }}{% endif %}{% else %}—{% endif %}
+  {% if s.updated_at %}{{ s.updated_at | localtime('%Y-%m-%d %H:%M') }}{% if s.updated_by %} by {{ s.updated_by }}{% endif %}{% else %}—{% endif %}
 </div>
 
 <ul class="nav nav-tabs mb-3" role="tablist">

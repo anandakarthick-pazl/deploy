@@ -41,7 +41,7 @@
             <td class="text-end">{{ p.files_changed if p.files_changed is not none else '—' }}</td>
             <td class="text-end">{{ p.files_excluded if p.files_excluded is not none else '—' }}</td>
             <td class="small">{{ p.triggered_by or '—' }}</td>
-            <td class="small text-muted">{{ p.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            <td class="small text-muted">{{ p.started_at | localtime('%Y-%m-%d %H:%M') }}</td>
             <td class="text-end">
               <a class="btn btn-sm btn-outline-secondary"
                  href="{{ url_for('mirrors.mirror_push_detail', push_id=p.id) }}">

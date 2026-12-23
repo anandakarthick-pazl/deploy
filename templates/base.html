@@ -620,7 +620,7 @@
         {% if current_user.is_admin %}<span class="badge badge-admin">ADMIN</span>{% endif %}
       </div>
       {% if current_user.last_login_at %}
-        <div class="small-muted">Last login {{ current_user.last_login_at.strftime('%Y-%m-%d %H:%M') }}</div>
+        <div class="small-muted">Last login {{ current_user.last_login_at | localtime('%Y-%m-%d %H:%M') }}</div>
       {% endif %}
       <div class="d-flex gap-1 mt-2" role="group" aria-label="Theme">
         {% for t, icon in [('light','bi-sun'), ('dark','bi-moon-stars'), ('auto','bi-circle-half')] %}

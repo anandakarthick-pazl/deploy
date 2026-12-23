@@ -136,7 +136,7 @@
                   {% if m.last_status == 'success' %}<span class="text-success">success</span>
                   {% elif m.last_status == 'failed' %}<span class="text-danger">failed</span>
                   {% else %}<span class="text-muted">{{ m.last_status.replace('_', ' ') }}</span>{% endif %}
-                  {% if m.last_push_at %}<span class="text-muted">{{ m.last_push_at.strftime('%Y-%m-%d %H:%M') }}</span>{% endif %}
+                  {% if m.last_push_at %}<span class="text-muted">{{ m.last_push_at | localtime('%Y-%m-%d %H:%M') }}</span>{% endif %}
                 {% endif %}
               </div>
               <div class="text-nowrap">

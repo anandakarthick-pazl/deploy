@@ -63,7 +63,7 @@
               {% endif %}
             </td>
             <td class="small-muted">
-              {% if u.last_login_at %}{{ u.last_login_at.strftime('%Y-%m-%d %H:%M') }}{% else %}never{% endif %}
+              {% if u.last_login_at %}{{ u.last_login_at | localtime('%Y-%m-%d %H:%M') }}{% else %}never{% endif %}
             </td>
             <td class="text-end pe-3 text-nowrap">
               <a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin.user_edit', user_id=u.id) }}"
