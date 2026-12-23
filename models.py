@@ -416,6 +416,7 @@ class TestSuite(db.Model):
     private_pages       = db.Column(JSON, nullable=True)   # same shape as pages, opened logged in
     api_checks          = db.Column(JSON, nullable=True)
     api_headers         = db.Column(JSON, nullable=True)
+    flows               = db.Column(JSON, nullable=True)   # list of flow ids, see qa.available_flows()
     # Login flow — enabled when path, username and password are all set.
     login_path            = db.Column(db.String(512), nullable=True)
     login_username        = db.Column(db.String(255), nullable=True)
@@ -432,6 +433,7 @@ class TestSuite(db.Model):
     # Read-only: API checks may only GET/HEAD/OPTIONS and page tests block the
     # browser's write requests, so a run never changes the tested app's data.
     read_only           = db.Column(db.Boolean, nullable=False, default=True)
+    allow_write_flows   = db.Column(db.Boolean, nullable=False, default=False)  # flows marked writes: true
     email_mode          = db.Column(db.String(16), nullable=False, default="always")  # always | failures | never
     report_recipients   = db.Column(JSON, nullable=True)   # list[str]; empty = branch/repo recipients
     run_after_deploy    = db.Column(db.Boolean, nullable=False, default=False)
@@ -493,6 +495,8 @@ class TestResult(db.Model):
     project     = db.Column(db.String(32), nullable=False)     # desktop | mobile | api
     suite       = db.Column(db.String(16), nullable=False)     # ui | api
     title       = db.Column(db.String(512), nullable=False)
+    expected    = db.Column(db.String(1024), nullable=True)
+    steps       = db.Column(JSON, nullable=True)               # [{"title", "ok"}] — named test.step()s
     status      = db.Column(db.String(16), nullable=False)     # passed | failed | skipped | flaky
     duration_ms = db.Column(db.Integer, nullable=True)
     error       = db.Column(db.Text, nullable=True)

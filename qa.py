@@ -15,12 +15,14 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import (Blueprint, abort, flash, jsonify, redirect, render_template,
+from flask import (Blueprint, Response, abort, flash, jsonify, redirect, render_template,
                    request, send_from_directory, url_for)
 from flask_login import current_user
 
 import audit
 import qa_queue
+import qa_reports
+from qa_flows import available_flows
 from models import Branch, TestRun, TestSuite, db
 from permissions import requires_permission
 
@@ -155,12 +157,27 @@ def check_label(c: dict) -> str:
     return f"{c['name']} — {base}" if c.get("name") else base
 
 
-for _fn in (pages_text, api_checks_text, headers_text, page_label, check_label):
+for _fn in (pages_text, api_checks_text, headers_text, page_label, check_label, available_flows):
     qa_bp.add_app_template_global(_fn)
 
 
+def usable_flows(suite: TestSuite, flow_ids) -> list:
+    """The given flows that exist, are switched on for the suite, and may run:
+    login flows need the suite's login, write flows need allow_write_flows."""
+    avail = available_flows()
+    out = []
+    for fid in flow_ids or []:
+        f = avail.get(fid)
+        if (not f or fid not in (suite.flows or [])
+                or (f["needs_login"] and not suite.login_enabled)
+                or (f["writes"] and not suite.allow_write_flows)):
+            continue
+        out.append(fid)
+    return out
+
+
 def build_selection(suite: TestSuite, devices: list, pages: list, checks: list,
-                    private_pages: list = (), run_login: bool = False) -> dict:
+                    private_pages: list = (), run_login: bool = False, flows: list = ()) -> dict:
     """Turn what was ticked into Playwright projects and snapshot the items.
 
     `devices` is any of desktop / mobile / api. Projects with nothing to run
@@ -179,6 +196,12 @@ def build_selection(suite: TestSuite, devices: list, pages: list, checks: list,
         projects += [f"{d}-login" for d in ui]
     if checks and "api" in devices:
         projects.append("api")
+    flows = usable_flows(suite, flows)
+    avail = available_flows()
+    if any(not avail[f]["needs_login"] for f in flows):
+        projects.append("flow")
+    if any(avail[f]["needs_login"] for f in flows):
+        projects.append("flow-login")
     api_use_login = bool(login and suite.api_use_login and "api" in projects)
     if login and (run_login or api_use_login or any(p.endswith("-login") for p in projects)):
         projects.append("auth")
@@ -193,6 +216,7 @@ def build_selection(suite: TestSuite, devices: list, pages: list, checks: list,
         "private_pages": private_pages if any(p.endswith("-login") for p in projects) else [],
         "api_checks": checks if "api" in projects else [],
         "api_use_login": api_use_login,
+        "flows": flows,
     }
 
 
@@ -229,8 +253,10 @@ def run_for_deploy(branch_id: int, deploy_id, triggered_by: str):
         return None
     preset = suite.after_deploy_preset if suite.after_deploy_preset in PRESETS else "smoke"
     projects = PRESETS[preset][2] or PRESETS["smoke"][2]
+    # Flows that create data never run on their own after a deploy.
+    flows = [f for f in (suite.flows or []) if not available_flows().get(f, {}).get("writes")]
     selection = build_selection(suite, projects, suite.pages or [], suite.api_checks or [],
-                                suite.private_pages or [], run_login=True)
+                                suite.private_pages or [], run_login=True, flows=flows)
     if not selection["projects"]:
         return None
     branch = Branch.query.get(branch_id)
@@ -305,6 +331,9 @@ def suite_edit(branch_id):
             for r in recipients:
                 if "@" not in r:
                     raise ValueError(f"'{r}' is not an email address.")
+            flows = [f for f in form.getlist("flow") if f in available_flows()]
+            if any(available_flows()[f]["needs_login"] for f in flows) and not login_path:
+                raise ValueError("A flow you ticked needs login — fill in the Login section.")
             email_mode = form.get("email_mode", "always")
             if email_mode not in EMAIL_MODES:
                 email_mode = "always"
@@ -330,6 +359,8 @@ def suite_edit(branch_id):
         suite.login_check_invalid = bool(form.get("login_check_invalid"))
         suite.api_use_login = bool(form.get("api_use_login"))
         suite.read_only = read_only
+        suite.flows = flows or None
+        suite.allow_write_flows = bool(form.get("allow_write_flows"))
         suite.email_mode = email_mode
         suite.report_recipients = recipients or None
         suite.strict_console   = bool(form.get("strict_console"))
@@ -359,7 +390,7 @@ def start(branch_id):
     branch = Branch.query.get_or_404(branch_id)
     _check_branch_access(branch)
     suite = TestSuite.query.filter_by(branch_id=branch.id).first()
-    if suite is None or not (suite.pages or suite.api_checks or suite.login_path):
+    if suite is None or not (suite.pages or suite.api_checks or suite.login_path or suite.flows):
         flash("Set up this branch's test suite first: which pages to open and which APIs to call.", "info")
         if current_user.has_permission("tests.manage"):
             return redirect(url_for("qa.suite_edit", branch_id=branch.id))
@@ -400,10 +431,11 @@ def start(branch_id):
         checks  = [c for i, c in enumerate(suite.api_checks or []) if i in check_idx]
 
         selection = build_selection(suite, projects, pages, checks, private,
-                                    run_login=bool(request.form.get("run_login")))
+                                    run_login=bool(request.form.get("run_login")),
+                                    flows=request.form.getlist("flow"))
         if not selection["projects"]:
             flash("Nothing to run — tick at least one page with Desktop/Mobile, one API check with API, "
-                  "or Test login.", "warning")
+                  "a flow, or Test login.", "warning")
             return redirect(url_for("qa.start", branch_id=branch.id))
 
         run = create_run(branch, selection, preset, current_user.username)
@@ -481,6 +513,25 @@ def run_report(run_id, filename="index.html"):
     run = TestRun.query.get_or_404(run_id)
     _check_run_access(run)
     return send_from_directory(RUN_ROOT / str(run.id) / "report", filename)
+
+
+@qa_bp.route("/tests/runs/<int:run_id>/test-cases")
+@qa_bp.route("/tests/runs/<int:run_id>/bugs", endpoint="run_bug_report")
+@requires_permission("tests.view")
+def run_case_report(run_id):
+    """Test case report or bug report — printable HTML, or ?format=csv."""
+    run = TestRun.query.get_or_404(run_id)
+    _check_run_access(run)
+    panel = request.url_root.rstrip("/")
+    bugs = request.path.endswith("/bugs")
+    if request.args.get("format") == "csv":
+        rows = (qa_reports.bug_rows if bugs else qa_reports.test_case_rows)(run, panel)
+        name = f"{'bug-report' if bugs else 'test-cases'}-run-{run.id}.csv"
+        fields = qa_reports.BUG_FIELDS if bugs else qa_reports.CASE_FIELDS
+        return Response(qa_reports.render_csv(rows, fields), mimetype="text/csv",
+                        headers={"Content-Disposition": f"attachment; filename={name}"})
+    render = qa_reports.render_bugs_html if bugs else qa_reports.render_test_cases_html
+    return Response(render(run, panel), mimetype="text/html")
 
 
 @qa_bp.route("/tests/runs/<int:run_id>/screens/<path:filename>")

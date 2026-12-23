@@ -42,6 +42,19 @@
             <div class="small-muted">passed{% if run.failed %} · <span class="text-danger">{{ run.failed }} failed</span>{% endif %}</div>
           </div>
         {% endif %}
+        {% if run.results %}
+          {% set n_bugs = run.results|selectattr('status', 'in', ['failed', 'flaky'])|list|length %}
+          <div class="btn-group btn-group-sm">
+            <a class="btn btn-outline-primary" href="{{ url_for('qa.run_case_report', run_id=run.id) }}" target="_blank" rel="noopener">
+              <i class="bi bi-list-check"></i> Test case report</a>
+            <a class="btn btn-outline-primary" href="{{ url_for('qa.run_case_report', run_id=run.id, format='csv') }}" title="Download for Excel">CSV</a>
+          </div>
+          <div class="btn-group btn-group-sm">
+            <a class="btn {{ 'btn-outline-danger' if n_bugs else 'btn-outline-success' }}" href="{{ url_for('qa.run_bug_report', run_id=run.id) }}" target="_blank" rel="noopener">
+              <i class="bi bi-bug"></i> Bug report ({{ n_bugs }})</a>
+            <a class="btn {{ 'btn-outline-danger' if n_bugs else 'btn-outline-success' }}" href="{{ url_for('qa.run_bug_report', run_id=run.id, format='csv') }}" title="Download for Excel">CSV</a>
+          </div>
+        {% endif %}
         {% if has_report %}
           <a class="btn btn-outline-primary btn-sm" href="{{ url_for('qa.run_report', run_id=run.id) }}" target="_blank" rel="noopener">
             <i class="bi bi-file-earmark-bar-graph"></i> Playwright report
@@ -91,7 +104,7 @@
                 {% endif %}
               </td>
               <td class="small text-nowrap">
-                {% if t.project.startswith('desktop') %}<i class="bi bi-display"></i>{% elif t.project.startswith('mobile') %}<i class="bi bi-phone"></i>{% elif t.suite == 'login' %}<i class="bi bi-box-arrow-in-right"></i>{% else %}<i class="bi bi-plug"></i>{% endif %}
+                {% if t.project.startswith('desktop') %}<i class="bi bi-display"></i>{% elif t.project.startswith('mobile') %}<i class="bi bi-phone"></i>{% elif t.suite == 'login' %}<i class="bi bi-box-arrow-in-right"></i>{% elif t.suite == 'flow' %}<i class="bi bi-diagram-3"></i>{% else %}<i class="bi bi-plug"></i>{% endif %}
                 {% if t.project.endswith('-login') %}<i class="bi bi-shield-lock" title="logged in"></i>{% endif %}
                 {{ t.project }}
               </td>

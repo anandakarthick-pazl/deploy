@@ -32,6 +32,8 @@ import pika
 from flask import Flask
 
 import qa_queue
+import qa_reports
+from qa_flows import available_flows
 from models import AppSettings, Branch, TestResult, TestRun, TestSuite, db
 
 BASE_DIR    = Path(__file__).resolve().parent
@@ -103,8 +105,8 @@ def _walk_specs(suite):
 
 
 # Projects that need the suite's login settings, and how results are grouped.
-LOGIN_PROJECTS = {"auth", "login-check", "desktop-login", "mobile-login"}
-SUITE_OF = {"api": "api", "auth": "login", "login-check": "login"}
+LOGIN_PROJECTS = {"auth", "login-check", "desktop-login", "mobile-login", "flow-login"}
+SUITE_OF = {"api": "api", "auth": "login", "login-check": "login", "flow": "flow", "flow-login": "flow"}
 
 _STATUS = {"expected": "passed", "unexpected": "failed", "flaky": "flaky", "skipped": "skipped"}
 
@@ -126,11 +128,13 @@ def parse_results(run: TestRun, results_path: Path) -> None:
                 counts[status] = counts.get(status, 0) + 1
 
                 annotations = (last.get("annotations") or []) or (t.get("annotations") or [])
-                screenshot, notes, warned = None, [], False
+                screenshot, notes, warned, expected = None, [], False, None
                 for a in annotations:
                     kind, desc = a.get("type"), a.get("description") or ""
                     if kind == "screenshot":
                         screenshot = desc
+                    elif kind == "expected":
+                        expected = desc
                     elif kind == "warning":
                         notes.append(desc)
                         warned = True
@@ -160,6 +164,9 @@ def parse_results(run: TestRun, results_path: Path) -> None:
                     project=project,
                     suite=SUITE_OF.get(project, "ui"),
                     title=spec.get("title", "?")[:500],
+                    expected=(expected or "")[:1000] or None,
+                    steps=[{"title": st.get("title", "")[:300], "ok": not st.get("error")}
+                           for st in (last.get("steps") or [])][:40] or None,
                     status=status,
                     duration_ms=int(sum(r.get("duration", 0) for r in attempts)),
                     error=_clean("\n\n".join(errors)),
@@ -267,6 +274,11 @@ def execute(app: Flask, run_id: int) -> None:
             "api_use_login": bool(selection.get("api_use_login")),
             "strict_console": bool(suite.strict_console),
             "read_only": bool(suite.read_only),
+            "flows": selection.get("flows") or [],
+            # Re-checked at run time: the suite may have withdrawn permission
+            # since the run was queued.
+            "write_flows": [f for f in (selection.get("flows") or [])
+                            if suite.allow_write_flows and available_flows().get(f, {}).get("writes")],
             "retries": 1,
             "workers": 2,
         }
@@ -290,6 +302,13 @@ def execute(app: Flask, run_id: int) -> None:
         config_path.write_text(json.dumps(config, indent=2))
 
         cmd = ["npx", "--no-install", "playwright", "test"] + [f"--project={p}" for p in projects]
+        # With flows, name the spec files so only the chosen flows load
+        # (panel.spec.js stays in when any generated test is selected).
+        if config["flows"]:
+            files = [available_flows()[f]["file"] for f in config["flows"] if f in available_flows()]
+            if set(projects) - {"flow", "flow-login", "auth", "login-check"} or "auth" in projects:
+                files.insert(0, "panel.spec.js")
+            cmd += files
         with open(log_path, "w", encoding="utf-8") as lf:
             lf.write(f"=== Test run #{run.id} · {run.repo_name}/{run.branch_name} ===\n")
             lf.write(f"Projects: {', '.join(projects)}\n")
@@ -440,16 +459,6 @@ def _frame(color: str, title: str, subtitle: str, inner: str) -> str:
 </div></body></html>"""
 
 
-def _short_error(err: str) -> str:
-    """The first paragraph plus Expected/Received lines — the call log and code
-    frame stay on the run page and in the Playwright report."""
-    paragraphs = err.strip().split("\n\n")
-    keep = [paragraphs[0].strip()]
-    keep += [ln.strip() for ln in err.splitlines()
-             if ln.strip().startswith(("Expected", "Received")) and ln.strip() not in keep]
-    return "\n".join(keep)[:600]
-
-
 def _what(run: TestRun) -> str:
     sel = run.selection or {}
     parts = []
@@ -461,6 +470,8 @@ def _what(run: TestRun) -> str:
         parts.append(f"{len(sel['api_checks'])} API check(s)")
     if "auth" in (sel.get("projects") or []):
         parts.append("login")
+    if sel.get("flows"):
+        parts.append(f"{len(sel['flows'])} flow(s)")
     return ", ".join(parts) or "—"
 
 
@@ -510,7 +521,7 @@ def notify_finished(run_id: int) -> None:
     rows, shots = [], []
     for t in sorted(run.results, key=lambda t: (order.get(t.status, 9), t.suite, t.project)):
         tone = {"passed": "#198754", "failed": "#dc3545", "flaky": "#b58105"}.get(t.status, "#6c757d")
-        err = (f"<div style='color:#b02a37;font-size:12px;white-space:pre-wrap;'>{html.escape(_short_error(t.error))}</div>"
+        err = (f"<div style='color:#b02a37;font-size:12px;white-space:pre-wrap;'>{html.escape(qa_reports.short_error(t.error))}</div>"
                if t.error else "")
         warns = [w for w in (t.warnings or []) if not w.startswith("info:")]
         note = f"<div style='color:#8a6d00;font-size:12px;'>{len(warns)} warning(s)</div>" if warns else ""
@@ -527,8 +538,15 @@ def notify_finished(run_id: int) -> None:
              "<th style='padding:6px 8px;'>Result</th></tr>" + "".join(rows) + "</table>") if rows else ""
     links = (f"<p style='margin-top:18px;'><a href='{BASE_URL}/tests/runs/{run.id}'>Open the run</a>"
              f" &nbsp;·&nbsp; <a href='{BASE_URL}/tests/runs/{run.id}/report/'>Full Playwright report</a></p>")
-    if shots:
-        links += f"<p style='color:#666;'>Screenshots of the {len(shots)} failed page(s) are attached.</p>"
+    n_bugs = len(qa_reports.bug_rows(run, BASE_URL))
+    links += (f"<p style='color:#666;'>Attached: the test case report"
+              + (f" and the bug report ({n_bugs} bug(s))" if n_bugs else "")
+              + (f", and screenshots of {len(shots)} failed page(s)" if shots else "") + ".</p>")
+    shots.insert(0, (f"test-case-report-run-{run.id}.html",
+                     qa_reports.render_test_cases_html(run, BASE_URL).encode(), "text", "html"))
+    if n_bugs:
+        shots.insert(1, (f"bug-report-run-{run.id}.html",
+                         qa_reports.render_bugs_html(run, BASE_URL).encode(), "text", "html"))
     body = _frame(color, f"Tests {verdict}", f"{run.repo_name} · {run.branch_name} · run #{run.id}",
                   summary + table + links)
     _mail(run, suite, f"[{run.repo_name}/{run.branch_name}] Tests {verdict} — {run.passed}/{run.total} passed · run #{run.id}",

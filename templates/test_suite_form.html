@@ -163,6 +163,36 @@
           </label>
         </div>
 
+        {% set flows_on = (form.getlist('flow') if form else (suite.flows if suite else [])) or [] %}
+        {% set avail = available_flows() %}
+        {% if avail %}
+          <div class="border rounded p-3 mb-3">
+            <h6 class="mb-1"><i class="bi bi-diagram-3"></i> Flows <span class="text-muted fw-normal">(hand-written end-to-end journeys)</span></h6>
+            <div class="form-text mb-2">Kept as code in the deploy repo under <code>qa_runner/flows/</code>. Tick the ones that fit this branch's app.</div>
+            {% for fid, fl in avail.items() %}
+              <div class="form-check mb-1">
+                <input class="form-check-input" type="checkbox" name="flow" value="{{ fid }}" id="flow-{{ loop.index }}"
+                       {% if fid in flows_on %}checked{% endif %}>
+                <label class="form-check-label" for="flow-{{ loop.index }}">
+                  <b>{{ fl.app }}:</b> {{ fl.title }}
+                  {% if fl.needs_login %}<span class="badge bg-light text-dark border">needs login</span>{% endif %}
+                  {% if fl.writes %}<span class="badge bg-danger-subtle text-danger">creates data</span>{% endif %}
+                  <div class="small-muted">{{ fl.description }}</div>
+                </label>
+              </div>
+            {% endfor %}
+            <div class="form-check mt-2 pt-2 border-top">
+              <input class="form-check-input" type="checkbox" name="allow_write_flows" id="allow_write_flows"
+                     {% if (form and f.get('allow_write_flows')) or (not form and suite and suite.allow_write_flows) %}checked{% endif %}>
+              <label class="form-check-label" for="allow_write_flows">
+                <b>Allow flows that create data</b> — only for a testing/dev site, never production.
+                Without this, flows marked <span class="badge bg-danger-subtle text-danger">creates data</span> cannot run.
+                They never run automatically after a deploy.
+              </label>
+            </div>
+          </div>
+        {% endif %}
+
         <div class="form-check mb-3">
           <input class="form-check-input" type="checkbox" name="read_only" id="read_only"
                  {% if (form and f.get('read_only')) or (not form and (not suite or suite.read_only)) %}checked{% endif %}>

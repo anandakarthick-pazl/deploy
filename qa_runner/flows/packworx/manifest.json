@@ -1,0 +1,19 @@
+{
+  "app": "Packworx",
+  "flows": [
+    {
+      "id": "packworx/register-company",
+      "title": "Landing page → register a new company",
+      "description": "Opens the landing page, follows Register Company, checks the form's required fields, picks the free-trial plan and registers an 'E2E Test …' company. Creates a company and its admin user, and the app emails that admin.",
+      "needs_login": false,
+      "writes": true
+    },
+    {
+      "id": "packworx/menus",
+      "title": "Every sidebar menu and its Add form",
+      "description": "Logs in as the test account, clicks each sidebar menu, checks the page loads with its heading and no errors, and opens the Add/New form where there is one — without saving.",
+      "needs_login": true,
+      "writes": false
+    }
+  ]
+}

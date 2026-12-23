@@ -18,53 +18,12 @@
 const fs = require('fs');
 const path = require('path');
 const { test, expect } = require('@playwright/test');
+const { cfg, runDir, SAFE_METHODS, joinUrl, screenshot, guardWrites, reportBlocked } = require('./lib/common');
 
-const runDir = process.env.QA_RUN_DIR;
-const cfg = JSON.parse(fs.readFileSync(path.join(runDir, 'config.json'), 'utf8'));
-const shotsDir = path.join(runDir, 'screens');
 const authFile = path.join(runDir, 'auth.json');
 const tokenFile = path.join(runDir, 'token.txt');
-fs.mkdirSync(shotsDir, { recursive: true });
-
-function joinUrl(base, p) {
-  if (/^https?:\/\//i.test(p || '')) return p;
-  return String(base || '').replace(/\/+$/, '') + '/' + String(p || '').replace(/^\/+/, '');
-}
-const slug = s => String(s).replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 80) || 'root';
+const expected = (testInfo, text) => testInfo.annotations.push({ type: 'expected', description: text });
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-
-// Installs the read-only guard on a page. `state.allow` lets that many write
-// requests through (used only for the login submit); everything else is
-// answered locally. Faking a response rather than aborting keeps the app from
-// throwing "Failed to fetch", which would otherwise fail the page check.
-async function guardWrites(page) {
-  const state = { allow: 0, blocked: [] };
-  if (!cfg.read_only) return state;
-  await page.route('**/*', route => {
-    const req = route.request();
-    if (SAFE_METHODS.has(req.method())) return route.continue();
-    if (state.allow > 0) {
-      state.allow -= 1;
-      return route.continue();
-    }
-    state.blocked.push(`${req.method()} ${req.url().slice(0, 200)}`);
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-  });
-  return state;
-}
-
-function reportBlocked(testInfo, state) {
-  for (const b of state.blocked) {
-    testInfo.annotations.push({ type: 'warning', description: `read-only: not sent ${b}` });
-  }
-}
-
-async function screenshot(page, testInfo, name) {
-  const file = `${testInfo.project.name}-${slug(name)}${testInfo.retry ? `-retry${testInfo.retry}` : ''}.png`;
-  await page.screenshot({ path: path.join(shotsDir, file), fullPage: true }).catch(() => {});
-  testInfo.annotations.push({ type: 'screenshot', description: file });
-}
 
 // ---------------------------------------------------------------------------
 // Login
@@ -148,7 +107,10 @@ if (cfg.login) {
   const login = cfg.login;
 
   test('Login with the test account', { tag: '@login' }, async ({ page }, testInfo) => {
-    const { loginUrl, guard } = await submitLogin(page, login, login.password);
+    expected(testInfo, `Signing in as ${login.username} on ${login.path} succeeds`
+      + (login.success ? (login.success.startsWith('/') ? ` and lands on ${login.success}.` : ` and shows "${login.success}".`) : '.'));
+    const { loginUrl, guard } = await test.step(`Open ${login.path}, enter ${login.username} and the password, submit`,
+      () => submitLogin(page, login, login.password));
 
     if (login.success && login.success.startsWith('/')) {
       await expect(page, `after login the URL should contain ${login.success} — check the test username and password`)
@@ -183,7 +145,9 @@ if (cfg.login) {
 
   if (login.check_invalid) {
     test('Login rejects a wrong password', { tag: '@badlogin' }, async ({ page }, testInfo) => {
-      const { loginUrl, guard } = await submitLogin(page, login, `${login.password}-wrong-${Date.now()}`);
+      expected(testInfo, 'A wrong password keeps the user on the login page with the form showing.');
+      const { loginUrl, guard } = await test.step(`Open ${login.path}, enter ${login.username} and a wrong password, submit`,
+        () => submitLogin(page, login, `${login.password}-wrong-${Date.now()}`));
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
       await page.waitForTimeout(1500);
       await screenshot(page, testInfo, 'wrong-password');
@@ -213,7 +177,11 @@ async function checkPage(page, testInfo, pg, { needsLogin }) {
   });
 
   const url = joinUrl(cfg.base_url, pg.path);
-  const resp = await page.goto(url, { waitUntil: 'load' });
+  expected(testInfo, `${pg.path} opens with HTTP < 400, is not blank and has no JavaScript errors`
+    + (needsLogin ? ', and the logged-in user stays signed in' : '')
+    + (pg.expect_text ? `; it shows "${pg.expect_text}".` : '.'));
+  const resp = await test.step(`Open ${url}${needsLogin ? ' as the logged-in user' : ''}`,
+    () => page.goto(url, { waitUntil: 'load' }));
   // SPAs keep fetching after "load"; give them a moment, but polling or a
   // websocket may mean the network never idles — that alone is not a failure.
   let idle = true;
@@ -270,6 +238,9 @@ for (const c of cfg.api_checks || []) {
     expect(!cfg.read_only || SAFE_METHODS.has(method),
       `read-only mode: ${method} could change data, so it was not sent`).toBeTruthy();
     const url = joinUrl(cfg.api_base_url || cfg.base_url, c.path);
+    expected(testInfo, `${method} ${c.path} returns ${c.status || 'a status below 400'}`
+      + (c.contains ? `, the body contains "${c.contains}"` : '')
+      + (c.max_ms ? `, within ${c.max_ms} ms` : '') + '.');
     const headers = { ...(cfg.api_headers || {}) };
     const hasAuth = Object.keys(headers).some(h => h.toLowerCase() === 'authorization');
     if (cfg.api_use_login && !hasAuth && fs.existsSync(tokenFile)) {
@@ -282,7 +253,7 @@ for (const c of cfg.api_checks || []) {
     }
 
     const started = Date.now();
-    const res = await request.fetch(url, opts);
+    const res = await test.step(`Call ${method} ${url}`, () => request.fetch(url, opts));
     const ms = Date.now() - started;
     const body = await res.text();
     testInfo.annotations.push({ type: 'info', description: `${res.status()} in ${ms} ms` });

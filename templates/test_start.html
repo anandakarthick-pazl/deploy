@@ -111,6 +111,27 @@
       </div>
     </div>
 
+    {% set avail = available_flows() %}
+    {% set my_flows = (suite.flows or [])|select('in', avail)|list %}
+    {% if my_flows %}
+      <hr class="my-4">
+      <h6><i class="bi bi-diagram-3"></i> Flows</h6>
+      {% for fid in my_flows %}{% set fl = avail[fid] %}
+        {% set blocked = (fl.writes and not suite.allow_write_flows) or (fl.needs_login and not suite.login_enabled) %}
+        <div class="form-check mb-1">
+          <input class="form-check-input item-flow" type="checkbox" name="flow" value="{{ fid }}" id="sflow-{{ loop.index }}"
+                 {% if blocked %}disabled{% elif not fl.writes %}checked{% endif %}>
+          <label class="form-check-label" for="sflow-{{ loop.index }}">
+            {{ fl.title }}
+            {% if fl.needs_login %}<span class="badge bg-light text-dark border">needs login</span>{% endif %}
+            {% if fl.writes %}<span class="badge bg-danger-subtle text-danger">creates data</span>{% endif %}
+            {% if blocked %}<span class="small text-muted">— {{ 'not allowed: enable "Allow flows that create data" in the suite' if fl.writes and not suite.allow_write_flows else 'needs the test username and password below' }}</span>{% endif %}
+            <div class="small-muted">{{ fl.description }}</div>
+          </label>
+        </div>
+      {% endfor %}
+    {% endif %}
+
     {% if suite.login_path %}
       <hr class="my-4">
       <div class="row g-4">
@@ -208,8 +229,9 @@
     const loginBox = document.getElementById('run_login');
     const login = loginBox && (loginBox.checked || (priv && devices) || (api && {{ 'true' if suite.api_use_login else 'false' }}))
       ? 1 + {{ 1 if suite.login_check_invalid else 0 }} : 0;
+    const flows = form.querySelectorAll('.item-flow:checked').length;
     summary.textContent = `${ui + api + login} test(s): ${ui} page test(s), ${api} API check(s)`
-      + (login ? `, ${login} login test(s)` : '');
+      + (login ? `, ${login} login test(s)` : '') + (flows ? ` + ${flows} flow(s)` : '');
   }
 
   form.querySelectorAll('input[name=preset]').forEach(r => r.addEventListener('change', () => {
@@ -218,7 +240,7 @@
     update();
   }));
   // Changing anything by hand turns the preset into Custom.
-  form.querySelectorAll('.project, .item-page, .item-private, .item-check, #run_login').forEach(el => el.addEventListener('change', () => {
+  form.querySelectorAll('.project, .item-page, .item-private, .item-check, .item-flow, #run_login').forEach(el => el.addEventListener('change', () => {
     document.getElementById('preset-custom').checked = true;
     help.textContent = HELP.custom;
     update();
